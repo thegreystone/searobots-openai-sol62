@@ -1,0 +1,92 @@
+package com.openai.sol62;
+
+import se.hirt.searobots.api.*;
+
+import static java.lang.Math.*;
+import static com.openai.sol62.Track.*;
+
+/** Autonomous pursuit with a separate sonar track for each weapon. */
+final class SolTorpedo implements TorpedoController {
+    private final Track target = new Track();
+    private TerrainMap terrain;
+    private Vec3 launch;
+    private double launchTime;
+    private double minimumPitch;
+
+    @Override
+    public void onLaunch(TorpedoLaunchContext context) {
+        terrain = context.terrain();
+        launch = context.launchPosition();
+        String[] data = context.missionData().split(",");
+        target.position = new Vec3(Double.parseDouble(data[0]), Double.parseDouble(data[1]),
+                Double.parseDouble(data[2]));
+        target.velocity = new Vec3(Double.parseDouble(data[3]), Double.parseDouble(data[4]),
+                Double.parseDouble(data[5]));
+        launchTime = Double.parseDouble(data[6]);
+        target.time = launchTime;
+        target.fixes = 1;
+    }
+
+    @Override
+    public void onTick(TorpedoInput input, TorpedoOutput output) {
+        double now = input.tick() * input.deltaTimeSeconds();
+        Pose pose = input.self();
+        Vec3 origin = pose.position();
+        if (input.activeSonarCooldownTicks() == 0) {
+            output.activeSonarPing();
+        }
+        double best = Double.POSITIVE_INFINITY;
+        Vec3 fix = null;
+        for (SonarContact echo : input.activeSonarReturns()) {
+            Vec3 candidate = locate(origin, echo);
+            // The launching boat can be the strongest return for much of the run.
+            if (candidate.distanceTo(launch) < 45 + (now - launchTime) * 16
+                    && candidate.distanceTo(target.predict(now)) > 100 + 0.08 * echo.range()) {
+                continue;
+            }
+            double error = candidate.distanceTo(target.predict(now));
+            if (error < best) {
+                best = error;
+                fix = candidate;
+            }
+        }
+        if (fix != null) {
+            target.update(fix, now, origin.distanceTo(fix));
+        }
+
+        Vec3 offset = target.predict(now).subtract(origin);
+        double time = intercept(offset, target.velocity, 22);
+        // Long extrapolations are unreliable while the target is turning.
+        double lead = min(time, 25);
+        Vec3 aim = offset.add(target.velocity.scale(lead));
+        Vec3 current = input.groundVelocity().subtract(input.velocity().linear());
+        aim = aim.subtract(current.scale(lead));
+        double yawError = wrap(bearing(aim) - pose.heading());
+        double pitch = atan2(aim.z(), hypot(aim.x(), aim.y()));
+        if (input.tick() % 5 == 0 || now - launchTime < 3) {
+            minimumPitch = clearance(pose);
+        }
+        pitch = max(pitch, minimumPitch);
+        Vec3 rates = input.velocity().angular();
+        // Cancel the angular displacement that will accrue while the fins unwind.
+        double yawLag = min(8, time * 0.45);
+        double pitchLag = min(5, time * 0.45);
+        output.setRudder(Math.clamp(5 * (yawError - yawLag * rates.z()), -0.67, 0.67));
+        output.setSternPlanes(Math.clamp(5 * (pitch - pose.pitch() - pitchLag * rates.y()), -0.67, 0.67));
+        output.setThrottle(1);
+        Vec3 point = origin.add(aim);
+        output.publishTarget(point.x(), point.y(), point.z());
+    }
+
+    private double clearance(Pose pose) {
+        Vec3 p = pose.position();
+        double x = sin(pose.heading());
+        double y = cos(pose.heading());
+        double slope = -1;
+        for (int d = 10; d <= 320; d += 10) {
+            double floor = terrain.elevationAt(p.x() + x * d, p.y() + y * d);
+            slope = max(slope, (floor + 9 - p.z()) / d);
+        }
+        return atan(slope);
+    }
+}

@@ -5,11 +5,11 @@
                              https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <groupId>com.example.mysub</groupId>
-    <artifactId>my-searobots-sub</artifactId>
+    <groupId>com.openai.sol62</groupId>
+    <artifactId>searobots-openai-sol62</artifactId>
     <version>0.1.0-SNAPSHOT</version>
-    <name>My SeaRobots Submarine</name>
-    <description>Starter template for a SeaRobots League autonomous submarine</description>
+    <name>Sol 6.2</name>
+    <description>OpenAI Sol 6.2 autonomous submarine and torpedo controllers</description>
 
     <!--
         IMPORTANT — SECURITY & LEAGUE COMPILATION NOTE:
@@ -28,11 +28,11 @@
     <properties>
         <maven.compiler.release>25</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <searobots.version>0.1.4</searobots.version>
+        <searobots.version>0.1.5</searobots.version>
         <junit.version>5.11.4</junit.version>
 
         <!-- Your SubmarineController entry point (update this once when you rename your class) -->
-        <sub.class>com.example.mysub.StarterSubmarine</sub.class>
+        <sub.class>com.openai.sol62.SolSubmarine</sub.class>
 
         <!-- Overridable defaults for -Pwatch, -Pmatch33, -Preplay, -Pcheck, -Pmanifest -->
         <opponent>claude</opponent>
@@ -42,10 +42,10 @@
         <threads>4</threads>
         <combatMinutes>120</combatMinutes>
         <extraCp></extraCp>
-        <replay>target/replays/starter-vs-default.srl</replay>
+        <replay>target/replays/sol62-vs-default.srl</replay>
         <!-- SPDX id of your LICENSE file, used by -Pmanifest (the template ships BSD-3-Clause) -->
         <license>BSD-3-Clause</license>
-        <sub.description>Simple, readable starter submarine for SeaRobots League.</sub.description>
+        <sub.description>Sol 6.2 uses active sonar tracking and autonomous intercept guidance.</sub.description>
     </properties>
 
     <dependencies>
