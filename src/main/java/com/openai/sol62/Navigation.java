@@ -22,7 +22,7 @@ final class Navigation {
         SubmarineState state = input.self();
         Pose pose = state.pose();
         if (input.tick() % 25 == 0) {
-            plan(state, desiredCourse);
+            plan(state, desiredCourse, desiredDepth);
         }
         Vec3 angular = state.velocity().angular();
         double error = wrap(course - pose.heading());
@@ -41,7 +41,7 @@ final class Navigation {
         return Math.clamp(1.6 * (error - 21 * yaw), -0.56, 0.56);
     }
 
-    private void plan(SubmarineState state, double desired) {
+    private void plan(SubmarineState state, double desired, double desiredDepth) {
         Pose pose = state.pose();
         Vec3 position = pose.position();
         double speed = max(6, state.surgeSpeed());
@@ -58,6 +58,7 @@ final class Navigation {
             double depth = -400;
             double clearance = 300;
             boolean blocked = false;
+            double shoal = -400;
             double edgeMargin = Double.POSITIVE_INFINITY;
             for (int t = 1; t <= 80; t++) {
                 double helm = rudder(wrap(candidate - heading), yaw);
@@ -70,6 +71,9 @@ final class Navigation {
                 // Leave time for a climb and allow for the length of the bow.
                 double limit = floor + 32 - 1.5 * max(0, t - 12);
                 edgeMargin = min(edgeMargin, edge);
+                if (t <= 55) {
+                    shoal = max(shoal, floor);
+                }
                 if (t <= 35 && floor > -55) {
                     blocked = true;
                 }
@@ -82,6 +86,11 @@ final class Navigation {
                 risk += hazard * hazard * (1.2 - t * 0.01);
             }
             double cost = abs(i) * 0.52 + 0.15 * abs(wrap(candidate - course)) + risk * 0.2;
+            // A course that requires stopping is costly when running from
+            // a weapon. Prefer a detour that keeps steerage and speed.
+            if (desiredDepth < -65 && shoal > -70) {
+                cost += (shoal + 70) / 10;
+            }
             if (edgeMargin < 150) {
                 cost += (150 - edgeMargin) / 15;
             }
