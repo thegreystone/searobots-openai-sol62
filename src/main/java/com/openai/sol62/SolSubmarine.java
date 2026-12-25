@@ -13,6 +13,8 @@ public final class SolSubmarine implements SubmarineController {
     private double lastThreat;
     private double threatBearing;
     private double turn;
+    private double heardBearing;
+    private double heardTime;
 
     @Override
     public String name() {
@@ -36,6 +38,7 @@ public final class SolSubmarine implements SubmarineController {
         target = new Track();
         lastShot = lastThreat = -1000;
         turn = 1;
+        heardTime = -1000;
     }
 
     @Override
@@ -54,6 +57,14 @@ public final class SolSubmarine implements SubmarineController {
                     && echo.range() < 1500 && abs(wrap(echo.bearing() - pose.heading())) > 0.4) {
                 lastThreat = now;
                 threatBearing = echo.bearing();
+            }
+        }
+
+        for (SonarContact contact : input.sonarContacts()) {
+            if (contact.classification() == SonarContact.Classification.SUBMARINE
+                    && contact.signalExcess() > 40) {
+                heardTime = now;
+                heardBearing = contact.bearing();
             }
         }
 
@@ -82,6 +93,9 @@ public final class SolSubmarine implements SubmarineController {
             if (evading && !attack) {
                 course = threatBearing + PI;
             }
+        }
+        if (!tracking && now - heardTime < 25) {
+            course = heardBearing;
         }
         if (!tracking && evading) {
             course = threatBearing + PI;
