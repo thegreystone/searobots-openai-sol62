@@ -70,6 +70,14 @@ final class Navigation {
                 double edge = area.distanceToBoundary(x, y);
                 // Leave time for a climb and allow for the length of the bow.
                 double limit = floor + 32 - 1.5 * max(0, t - 12);
+                // The bow can meet the slope ahead of the centerline,
+                // especially while the hull is pitched down.
+                if (t <= 25) {
+                    double bowFloor = terrain.elevationAt(x + 35 * sin(heading), y + 35 * cos(heading));
+                    if (bowFloor > -100 && bowFloor + 45 > position.z()) {
+                        limit = max(limit, bowFloor + 42 - 1.5 * max(0, t - 12));
+                    }
+                }
                 edgeMargin = min(edgeMargin, edge);
                 if (t <= 55) {
                     shoal = max(shoal, floor);
