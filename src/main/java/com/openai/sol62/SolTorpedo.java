@@ -59,7 +59,8 @@ final class SolTorpedo implements TorpedoController {
         // Long extrapolations are unreliable while the target is turning.
         double lead = min(time, 25);
         Vec3 aim = offset.add(target.velocity.scale(lead));
-        Vec3 current = input.groundVelocity().subtract(input.velocity().linear());
+        Vec3 groundVelocity = input.groundVelocity();
+        Vec3 current = groundVelocity.subtract(input.velocity().linear());
         aim = aim.subtract(current.scale(lead));
         double yawError = wrap(bearing(aim) - pose.heading());
         double pitch = atan2(aim.z(), hypot(aim.x(), aim.y()));
@@ -71,6 +72,19 @@ final class SolTorpedo implements TorpedoController {
         // Cancel the angular displacement that will accrue while the fins unwind.
         double yawLag = min(8, time * 0.45);
         double pitchLag = min(5, time * 0.45);
+        // Lead the rotating line of sight during the final approach. Taper the
+        // correction to zero at both ends of the window to avoid a steering jump.
+        if (time < 20 && offset.lengthSquared() > 1) {
+            Vec3 relative = target.velocity.subtract(groundVelocity);
+            double horizontal = hypot(offset.x(), offset.y());
+            double yawRate = (relative.x() * offset.y() - relative.y() * offset.x())
+                    / max(1, horizontal * horizontal);
+            double closing = -offset.dot(relative) / offset.lengthSquared();
+            double pitchRate = (relative.z() + offset.z() * closing) / max(1, horizontal);
+            double correction = min(time, 20 - time) * 0.6;
+            yawError += correction * yawRate;
+            pitch += correction * pitchRate;
+        }
         output.setRudder(Math.clamp(5 * (yawError - yawLag * rates.z()), -0.67, 0.67));
         output.setSternPlanes(Math.clamp(5 * (pitch - pose.pitch() - pitchLag * rates.y()), -0.67, 0.67));
         output.setThrottle(1);
