@@ -1,0 +1,84 @@
+package com.openai.sol62;
+
+import se.hirt.searobots.api.*;
+
+import static java.lang.Math.*;
+import static com.openai.sol62.Track.wrap;
+
+/** Compare achievable turns, including the distance covered while yaw builds up. */
+final class Navigation {
+    private final TerrainMap terrain;
+    private final BattleArea area;
+    private double course;
+    private double safeDepth;
+    private double throttle;
+
+    Navigation(MatchContext world) {
+        terrain = world.terrain();
+        area = world.config().battleArea();
+    }
+
+    void steer(SubmarineInput input, SubmarineOutput output, double desiredCourse, double desiredDepth) {
+        SubmarineState state = input.self();
+        Pose pose = state.pose();
+        if (input.tick() % 25 == 0) {
+            plan(state, desiredCourse);
+        }
+        Vec3 angular = state.velocity().angular();
+        double error = wrap(course - pose.heading());
+        output.setThrottle(throttle);
+        output.setRudder(rudder(error, angular.z()));
+
+        double depth = max(desiredDepth, safeDepth);
+        double climb = state.velocity().linear().z();
+        double delta = depth - pose.position().z();
+        double pitch = Math.clamp((delta - climb * 9) / 170, -0.3, 0.4);
+        output.setSternPlanes(Math.clamp(3 * (pitch - pose.pitch() - 9 * angular.y()), -0.56, 0.56));
+        output.setBallast(Math.clamp(0.5 + (delta - climb * 12) / 45, 0, 1));
+    }
+
+    private static double rudder(double error, double yaw) {
+        return Math.clamp(1.6 * (error - 21 * yaw), -0.56, 0.56);
+    }
+
+    private void plan(SubmarineState state, double desired) {
+        Pose pose = state.pose();
+        Vec3 position = pose.position();
+        double speed = max(6, state.surgeSpeed());
+        double best = Double.POSITIVE_INFINITY;
+        // The boat takes about 30 s to reach 63% of its steady yaw rate at flank speed.
+        double gain = 0.087 * speed * speed / (speed * speed + 20);
+        for (int i = -6; i <= 6; i++) {
+            double candidate = desired + i * PI / 6;
+            double x = position.x();
+            double y = position.y();
+            double heading = pose.heading();
+            double yaw = state.velocity().angular().z();
+            double risk = 0;
+            double depth = -400;
+            double clearance = 300;
+            for (int t = 1; t <= 80; t++) {
+                double helm = rudder(wrap(candidate - heading), yaw);
+                yaw += (gain * helm / 0.56 - yaw) / 30;
+                heading += yaw;
+                x += speed * sin(heading);
+                y += speed * cos(heading);
+                double floor = terrain.elevationAt(x, y);
+                double edge = area.distanceToBoundary(x, y);
+                // Leave time for a climb and allow for the length of the bow.
+                double limit = floor + 32 - 1.5 * max(0, t - 12);
+                depth = max(depth, limit);
+                clearance = min(clearance, max(-9, position.z()) - limit);
+                double hazard = max(0, floor + 105) / 80 + max(0, 350 - edge) / 250;
+                risk += hazard * hazard * (1.2 - t * 0.01);
+            }
+            double cost = abs(i) * 0.52 + 0.15 * abs(wrap(candidate - course)) + risk * 0.2;
+            if (cost < best) {
+                best = cost;
+                course = candidate;
+                safeDepth = min(-4, depth);
+                throttle = clearance < -45 ? 0 : 1;
+            }
+        }
+    }
+}

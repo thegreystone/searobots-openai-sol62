@@ -6,14 +6,12 @@ import static java.lang.Math.*;
 import static com.openai.sol62.Track.*;
 
 public final class SolSubmarine implements SubmarineController {
-    private MatchContext world;
+    private Navigation navigation;
     private Track target;
     private double lastShot;
     private double lastThreat;
     private double threatBearing;
     private double turn;
-    private double floor;
-    private double depth;
 
     @Override
     public String name() {
@@ -32,11 +30,10 @@ public final class SolSubmarine implements SubmarineController {
 
     @Override
     public void onMatchStart(MatchContext context) {
-        world = context;
+        navigation = new Navigation(context);
         target = new Track();
         lastShot = lastThreat = -1000;
         turn = 1;
-        depth = -90;
     }
 
     @Override
@@ -70,14 +67,14 @@ public final class SolSubmarine implements SubmarineController {
             course = bearing(aim);
             double angle = wrap(course - pose.heading());
             int remaining = self.torpedoesRemaining();
-            boolean attack = remaining > 0 && range < 2600 && now - target.time < 7
+            boolean attack = remaining > 0 && range < 3500 && now - target.time < 7
                     && abs(angle) < 0.65 && range > 140;
-            if (attack && now - lastShot >= 8) {
+            if (attack && now - lastShot >= 7) {
                 fire(output, now, pose);
                 lastShot = now;
                 turn = angle < 0 ? 1 : -1;
             }
-            if (now - lastShot < 30 || remaining == 0) {
+            if (now - lastShot < 50 || remaining == 0) {
                 course = bearing(offset) + turn * 1.9;
             }
             if (evading && !attack) {
@@ -87,39 +84,9 @@ public final class SolSubmarine implements SubmarineController {
         if (!tracking && evading) {
             course = threatBearing + PI;
         }
-        if (world.config().battleArea().distanceToBoundary(p.x(), p.y()) < 1150) {
-            course = center;
-        }
-        if (input.tick() % 10 == 0) {
-            floor = floorAhead(pose, self.velocity().angular().z());
-            double desired = tracking ? -110 + 65 * sin(now * 0.076) : -65;
-            depth = max(desired, floor + 35);
-        }
-        double yaw = self.velocity().angular().z();
-        double error = wrap(course - pose.heading());
-        output.setThrottle(1);
-        output.setRudder(Math.clamp(1.6 * (error - 21 * yaw), -0.56, 0.56));
-        double pitch = pose.pitch();
-        double rate = self.velocity().angular().y();
-        double climb = self.velocity().linear().z();
-        double desiredPitch = Math.clamp((depth - p.z() - climb * 7) / 180, -0.36, 0.36);
-        output.setSternPlanes(Math.clamp(2.5 * (desiredPitch - pitch - 9 * rate), -0.56, 0.56));
-        output.setBallast(Math.clamp(0.5 + (depth - p.z() - climb * 12) / 50, 0, 1));
+        double depth = evading ? -90 + 48 * sin(now * 0.076) : -60;
+        navigation.steer(input, output, course, depth);
         output.setStatus(evading ? "Evading" : tracking ? "Tracking" : "Searching");
-    }
-
-    private double floorAhead(Pose pose, double yaw) {
-        Vec3 p = pose.position();
-        double floor = world.terrain().elevationAt(p.x(), p.y());
-        double x = p.x();
-        double y = p.y();
-        for (int i = 1; i <= 30; i++) {
-            double heading = pose.heading() + yaw * i;
-            x += 15 * sin(heading);
-            y += 15 * cos(heading);
-            floor = max(floor, world.terrain().elevationAt(x, y) - 2.0 * i);
-        }
-        return floor;
     }
 
     private void fire(SubmarineOutput output, double now, Pose pose) {
