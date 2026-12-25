@@ -18,3 +18,8 @@ SeaRobots 0.1.5. All trials use house-only sparring. W-L-D in Claude, Codex, Gem
 - Range-triggered depth change at 700 and 350 m after the salvo scored 89.2%, 92.2%, 91.2% on f2ef9b2e77916510, 6201, 0326df0f4953363b. Two additional losses on the first set outweighed one timeout converted to a win on the last. Retain periodic depth changes.
 - Round 2. Fresh seeds d84ad119a2bb090b and 5a2f62a0eb4ed7a6 scored 83.3% and 78.4% at 730f55d. All three games on map 5d327267f367bd28 ended in terrain damage at 60 s. Gemini game 8 on the second seed ended in a boundary forfeit.
 - Raised the shallow-water threshold from -40 to -55 m. Penalized projected boundary margins below 150 m and applied reverse below 100 m. The two new seeds scored 86.3%, 79.4%. Map 6 now has two wins and one combat loss. No boundary forfeits. Earlier seeds 6201, f2ef9b2e77916510, 0326df0f4953363b each scored 94.1%. Across 255 games, 220-18-17 (89.6%) versus 217-26-12 (87.5%).
+- Against Gemini alone, six-second displacement for cruise velocity and a 40 s lead limit gave 57-20-8 over the five seeds. Original tracking gave 60-17-8. Keep 25 s and the latest filtered velocity.
+- Restricting launch angle to 0.32 rad beyond 2.8 km gave Gemini results 59-16-10. Equal score to 60-17-8, fewer wins. Keep 0.65 rad.
+- Giving the nearest echo priority and including closing bow contacts scored 53-22-10 against Gemini. The original bearing filter performed better.
+- Gemini proximity fuse 5 m gave 59-17-9 and 11 m gave 58-18-9. Keep 6 m. Wider fuse raised hit count but reduced kills.
+- Independent random seed a8ec6b56218e2c81 after 45aba70 scored 16-1-0, 16-0-1, 9-5-3 (84.3%). Claude game 2 and Gemini game 14 lost before firing. Three other Gemini losses spent eight weapons. No boundary forfeits.
