@@ -7,6 +7,7 @@ import static com.openai.sol62.Track.*;
 
 public final class SolSubmarine implements SubmarineController {
     private Navigation navigation;
+    private TerrainMap terrain;
     private Track target;
     private double lastShot;
     private double lastThreat;
@@ -31,6 +32,7 @@ public final class SolSubmarine implements SubmarineController {
     @Override
     public void onMatchStart(MatchContext context) {
         navigation = new Navigation(context);
+        terrain = context.terrain();
         target = new Track();
         lastShot = lastThreat = -1000;
         turn = 1;
@@ -69,7 +71,7 @@ public final class SolSubmarine implements SubmarineController {
             int remaining = self.torpedoesRemaining();
             boolean attack = remaining > 0 && range < 3500 && now - target.time < 7
                     && abs(angle) < 0.65 && range > 140;
-            if (attack && now - lastShot >= 7) {
+            if (attack && now - lastShot >= 7 && clearTube(pose)) {
                 fire(output, now, pose);
                 lastShot = now;
                 turn = angle < 0 ? 1 : -1;
@@ -87,6 +89,20 @@ public final class SolSubmarine implements SubmarineController {
         double depth = evading ? -90 + 48 * sin(now * 0.076) : -60;
         navigation.steer(input, output, course, depth);
         output.setStatus(evading ? "Evading" : tracking ? "Tracking" : "Searching");
+    }
+
+    // Before the weapon can turn, it must clear the seabed and the launching hull.
+    private boolean clearTube(Pose pose) {
+        Vec3 p = pose.position();
+        double dx = sin(pose.heading()) * cos(pose.pitch());
+        double dy = cos(pose.heading()) * cos(pose.pitch());
+        for (int d = 40; d <= 160; d += 10) {
+            double floor = terrain.elevationAt(p.x() + d * dx, p.y() + d * dy);
+            if (floor + 10 > p.z() + d * sin(pose.pitch())) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private void fire(SubmarineOutput output, double now, Pose pose) {
