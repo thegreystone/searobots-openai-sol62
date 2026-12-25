@@ -57,6 +57,7 @@ final class Navigation {
             double risk = 0;
             double depth = -400;
             double clearance = 300;
+            boolean blocked = false;
             for (int t = 1; t <= 80; t++) {
                 double helm = rudder(wrap(candidate - heading), yaw);
                 yaw += (gain * helm / 0.56 - yaw) / 30;
@@ -67,9 +68,15 @@ final class Navigation {
                 double edge = area.distanceToBoundary(x, y);
                 // Leave time for a climb and allow for the length of the bow.
                 double limit = floor + 32 - 1.5 * max(0, t - 12);
+                if (t <= 35 && floor > -40) {
+                    blocked = true;
+                }
                 depth = max(depth, limit);
                 clearance = min(clearance, max(-9, position.z()) - limit);
                 double hazard = max(0, floor + 105) / 80 + max(0, 350 - edge) / 250;
+                if (floor > -40) {
+                    hazard += (floor + 40) / 25;
+                }
                 risk += hazard * hazard * (1.2 - t * 0.01);
             }
             double cost = abs(i) * 0.52 + 0.15 * abs(wrap(candidate - course)) + risk * 0.2;
@@ -77,7 +84,8 @@ final class Navigation {
                 best = cost;
                 course = candidate;
                 safeDepth = min(-4, depth);
-                throttle = clearance < -45 ? 0 : 1;
+                // A steep rise needs astern thrust. On ordinary slopes retain steerage.
+                throttle = blocked ? -1 : clearance < -45 ? 0 : 1;
             }
         }
     }
