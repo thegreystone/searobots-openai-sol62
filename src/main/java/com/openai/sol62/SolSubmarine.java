@@ -91,7 +91,10 @@ public final class SolSubmarine implements SubmarineController {
             course = bearing(aim);
             double angle = wrap(course - pose.heading());
             int remaining = self.torpedoesRemaining();
-            boolean attack = remaining > 0 && range < 3500 && now - target.time < 7
+            // Repeated long pursuits can leave little range at the end.
+            // Close a little more once half the supply is gone.
+            double launchRange = remaining <= 4 ? 3300 : 3500;
+            boolean attack = remaining > 0 && range < launchRange && now - target.time < 7
                     && (!evading || threatRange > 1700)
                     && abs(angle) < 0.65 && range > 140;
             if (attack && now - lastShot >= 7 && clearTube(pose)) {
