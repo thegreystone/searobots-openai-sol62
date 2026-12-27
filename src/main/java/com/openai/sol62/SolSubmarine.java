@@ -12,6 +12,9 @@ public final class SolSubmarine implements SubmarineController {
     private double lastShot;
     private double lastThreat;
     private double threatBearing;
+    private double threatRange;
+    private Vec3[] previousEchoes;
+    private double previousPing;
     private double turn;
     private double heardBearing;
     private double heardTime;
@@ -39,6 +42,8 @@ public final class SolSubmarine implements SubmarineController {
         lastShot = lastThreat = -1000;
         turn = 1;
         heardTime = -1000;
+        previousEchoes = new Vec3[0];
+        previousPing = -1000;
     }
 
     @Override
@@ -50,13 +55,12 @@ public final class SolSubmarine implements SubmarineController {
         if (input.activeSonarCooldownTicks() == 0) {
             output.activeSonarPing();
         }
+        if (!input.activeSonarReturns().isEmpty()) {
+            assessThreats(input, p, now);
+        }
         for (SonarContact echo : input.activeSonarReturns()) {
             if (echo.classification() == SonarContact.Classification.SUBMARINE) {
                 target.update(locate(p, echo), now, echo.range());
-            } else if (echo.classification() == SonarContact.Classification.TORPEDO
-                    && echo.range() < 1500 && abs(wrap(echo.bearing() - pose.heading())) > 0.4) {
-                lastThreat = now;
-                threatBearing = echo.bearing();
             }
         }
 
@@ -75,12 +79,17 @@ public final class SolSubmarine implements SubmarineController {
         if (tracking) {
             Vec3 offset = target.predict(now).subtract(p);
             double range = offset.length();
+            double uncertainty = 0.04 * range + 10 * (now - target.time);
+            double confidence = range / (range + uncertainty);
+            output.publishContactEstimate(new ContactEstimate(p.x() + offset.x(), p.y() + offset.y(),
+                    confidence, confidence, uncertainty, bearing(target.velocity), target.velocity.length(), "active"));
             double lead = min(30, intercept(offset, target.velocity, 22));
             Vec3 aim = offset.add(target.velocity.scale(lead));
             course = bearing(aim);
             double angle = wrap(course - pose.heading());
             int remaining = self.torpedoesRemaining();
             boolean attack = remaining > 0 && range < 3500 && now - target.time < 7
+                    && (!evading || threatRange > 1700)
                     && abs(angle) < 0.65 && range > 140;
             if (attack && now - lastShot >= 7 && clearTube(pose)) {
                 fire(output, now, pose);
@@ -101,11 +110,58 @@ public final class SolSubmarine implements SubmarineController {
             course = threatBearing + PI;
         }
         double depth = evading ? -90 + 48 * sin(now * 0.076) : -60;
+        if (evading && threatRange < 360) {
+            depth = p.z() > -85 ? -185 : -15;
+        }
         navigation.steer(input, output, course, depth);
         output.setStatus(evading ? "Evading" : tracking ? "Tracking" : "Searching");
     }
 
-    // Before the weapon can turn, it must clear the seabed and the launching hull.
+    // Compare consecutive returns in world coordinates so our own motion does
+    // not turn an outgoing projectile into an apparent incoming one.
+    private void assessThreats(SubmarineInput input, Vec3 origin, double now) {
+        Vec3[] echoes = new Vec3[input.activeSonarReturns().size()];
+        double nearest = 2600;
+        int count = 0;
+        for (SonarContact echo : input.activeSonarReturns()) {
+            if (echo.classification() != SonarContact.Classification.TORPEDO) {
+                continue;
+            }
+            Vec3 point = locate(origin, echo);
+            echoes[count++] = point;
+            if (echo.range() >= nearest || echo.estimatedSpeed() < 8) {
+                continue;
+            }
+            Vec3 match = null;
+            double best = 250;
+            for (Vec3 previous : previousEchoes) {
+                if (previous == null) {
+                    break;
+                }
+                double distance = previous.distanceTo(point);
+                if (distance < best) {
+                    match = previous;
+                    best = distance;
+                }
+            }
+            if (match != null && now - previousPing < 8) {
+                double approach = match.distanceTo(origin) - echo.range();
+                if (approach < 25 && echo.range() > 350) {
+                    continue;
+                }
+            } else if (echo.range() > 900 || now - lastShot < 15) {
+                continue;
+            }
+            nearest = echo.range();
+            lastThreat = now;
+            threatRange = nearest;
+            threatBearing = echo.bearing();
+        }
+        previousEchoes = echoes;
+        previousPing = now;
+    }
+
+    // The projectile must clear the seabed and the launching hull before turning.
     private boolean clearTube(Pose pose) {
         Vec3 p = pose.position();
         double dx = sin(pose.heading()) * cos(pose.pitch());
