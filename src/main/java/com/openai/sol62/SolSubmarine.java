@@ -18,6 +18,7 @@ public final class SolSubmarine implements SubmarineController {
     private double turn;
     private double heardBearing;
     private double heardTime;
+    private double searchStart;
 
     @Override
     public String name() {
@@ -42,6 +43,7 @@ public final class SolSubmarine implements SubmarineController {
         lastShot = lastThreat = -1000;
         turn = 1;
         heardTime = -1000;
+        searchStart = 0;
         previousEchoes = new Vec3[0];
         previousPing = -1000;
     }
@@ -108,6 +110,14 @@ public final class SolSubmarine implements SubmarineController {
         }
         if (!tracking && evading) {
             course = threatBearing + PI;
+        }
+        if (tracking || evading || now - heardTime < 25) {
+            searchStart = now;
+        } else if (self.torpedoesRemaining() == 8 && now - searchStart > 900) {
+            // Break out of a repeated central orbit only after a long search.
+            double sector = floor((now - searchStart - 900) / 320);
+            double heading = sector * 1.75;
+            course = atan2(3900 * sin(heading) - p.x(), 3900 * cos(heading) - p.y());
         }
         double depth = evading ? -90 + 48 * sin(now * 0.076) : -60;
         if (evading && threatRange < 360) {
