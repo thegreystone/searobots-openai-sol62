@@ -58,6 +58,7 @@ final class Navigation {
             double depth = -400;
             double clearance = 300;
             boolean blocked = false;
+            double firstBlock = 80;
             double shoal = -400;
             double edgeMargin = Double.POSITIVE_INFINITY;
             for (int t = 1; t <= 80; t++) {
@@ -84,6 +85,7 @@ final class Navigation {
                 }
                 if (t <= 35 && floor > -55) {
                     blocked = true;
+                    firstBlock = min(firstBlock, t);
                 }
                 depth = max(depth, limit);
                 clearance = min(clearance, max(-9, position.z()) - limit);
@@ -94,6 +96,11 @@ final class Navigation {
                 risk += hazard * hazard * (1.2 - t * 0.01);
             }
             double cost = abs(i) * 0.52 + 0.15 * abs(wrap(candidate - course)) + risk * 0.2;
+            // Losing forward speed also costs turning authority. Prefer a clear
+            // turn now over backing up after reaching a shallow patch.
+            if (blocked) {
+                cost += 4 + (35 - firstBlock) * 0.1;
+            }
             // A course that requires stopping is costly when running from
             // a weapon. Prefer a detour that keeps steerage and speed.
             if (desiredDepth < -65 && shoal > -70) {
