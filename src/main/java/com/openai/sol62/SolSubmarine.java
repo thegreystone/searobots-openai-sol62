@@ -13,6 +13,7 @@ public final class SolSubmarine implements SubmarineController {
     private double lastThreat;
     private double threatBearing;
     private double threatRange;
+    private double threatDepth;
     private Vec3[] previousEchoes;
     private double previousPing;
     private double turn;
@@ -121,7 +122,10 @@ public final class SolSubmarine implements SubmarineController {
         }
         double depth = evading ? -90 + 48 * sin(now * 0.076) : -60;
         if (evading && threatRange < 360) {
-            depth = p.z() > -85 ? -185 : -15;
+            // Move away from the incoming depth, leaving the horizontal
+            // escape course in place. Allow for the next few seconds of climb.
+            double projected = p.z() + 8 * self.velocity().linear().z();
+            depth = projected > threatDepth && p.z() < -45 ? -15 : -185;
         }
         navigation.steer(input, output, course, depth);
         output.setStatus(evading ? "Evading" : tracking ? "Tracking" : "Searching");
@@ -166,6 +170,7 @@ public final class SolSubmarine implements SubmarineController {
             lastThreat = now;
             threatRange = nearest;
             threatBearing = echo.bearing();
+            threatDepth = point.z();
         }
         previousEchoes = echoes;
         previousPing = now;
