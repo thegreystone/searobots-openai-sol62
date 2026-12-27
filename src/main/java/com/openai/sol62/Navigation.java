@@ -12,6 +12,9 @@ final class Navigation {
     private double course;
     private double safeDepth;
     private double throttle;
+    private double slowTime;
+    private double backingUntil;
+    private double reverseHelm;
 
     Navigation(MatchContext world) {
         terrain = world.terrain();
@@ -23,13 +26,32 @@ final class Navigation {
         Pose pose = state.pose();
         if (input.tick() % 25 == 0) {
             plan(state, desiredCourse, desiredDepth);
+            double now = input.tick() * input.deltaTimeSeconds();
+            if (state.surgeSpeed() > 5 || now < backingUntil) {
+                slowTime = now;
+            } else if (now - slowTime > 45 && throttle < 0) {
+                // A short reversal can keep cycling between the same two
+                // blocked routes. Back out far enough to turn in open water.
+                backingUntil = now + 32;
+                reverseHelm = -copySign(0.56, wrap(desiredCourse - pose.heading()));
+            }
         }
         Vec3 angular = state.velocity().angular();
         double error = wrap(course - pose.heading());
-        output.setThrottle(throttle);
-        output.setRudder(rudder(error, angular.z()));
+        boolean backing = input.tick() * input.deltaTimeSeconds() < backingUntil;
+        if (backing) {
+            Vec3 p = pose.position();
+            double x = p.x() - 70 * sin(pose.heading());
+            double y = p.y() - 70 * cos(pose.heading());
+            if (area.distanceToBoundary(x, y) < 120 || terrain.elevationAt(x, y) > -35) {
+                backingUntil = 0;
+                backing = false;
+            }
+        }
+        output.setThrottle(backing ? -1 : throttle);
+        output.setRudder(backing ? reverseHelm : rudder(error, angular.z()));
 
-        double depth = max(desiredDepth, safeDepth);
+        double depth = backing ? -12 : max(desiredDepth, safeDepth);
         double climb = state.velocity().linear().z();
         double delta = depth - pose.position().z();
         double pitch = Math.clamp((delta - climb * 9) / 170, -0.3, 0.4);
