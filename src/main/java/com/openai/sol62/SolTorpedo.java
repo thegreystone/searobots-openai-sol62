@@ -5,13 +5,14 @@ import se.hirt.searobots.api.*;
 import static java.lang.Math.*;
 import static com.openai.sol62.Track.*;
 
-/** Autonomous pursuit with a separate sonar track for each weapon. */
+/** Autonomous pursuit with a separate sonar track for each projectile. */
 final class SolTorpedo implements TorpedoController {
     private final Track target = new Track();
     private TerrainMap terrain;
     private Vec3 launch;
     private double launchTime;
     private double minimumPitch;
+    private double detourTurn;
 
     @Override
     public void onLaunch(TorpedoLaunchContext context) {
@@ -67,6 +68,12 @@ final class SolTorpedo implements TorpedoController {
         if (input.tick() % 5 == 0 || now - launchTime < 3) {
             minimumPitch = clearance(pose);
         }
+        if (input.tick() % 25 == 0) {
+            detourTurn = time > 20 ? chooseDetour(pose, yawError) : 0;
+        }
+        if (detourTurn != 0) {
+            yawError = detourTurn;
+        }
         pitch = max(pitch, minimumPitch);
         Vec3 rates = input.velocity().angular();
         // Cancel the angular displacement that will accrue while the fins unwind.
@@ -90,6 +97,41 @@ final class SolTorpedo implements TorpedoController {
         output.setThrottle(1);
         Vec3 point = origin.add(aim);
         output.publishTarget(point.x(), point.y(), point.z());
+    }
+
+    // A rise near the surface requires a horizontal detour. Check the route
+    // early enough for the projectile to build yaw before reaching the shoal.
+    private double chooseDetour(Pose pose, double aimError) {
+        Vec3 p = pose.position();
+        double ahead = pose.heading();
+        double x = sin(ahead);
+        double y = cos(ahead);
+        for (int d = 40; d <= 510; d += 10) {
+            if (terrain.elevationAt(p.x() + d * x, p.y() + d * y) > -8) {
+                return bestTurn(p, ahead, aimError);
+            }
+        }
+        return 0;
+    }
+
+    private double bestTurn(Vec3 p, double heading, double aimError) {
+        double best = Double.POSITIVE_INFINITY;
+        double result = 0;
+        for (int i = -4; i <= 4; i++) {
+            double turn = i * 0.32;
+            double dx = sin(heading + turn);
+            double dy = cos(heading + turn);
+            double cost = abs(turn - aimError) + 0.5 * abs(turn - detourTurn);
+            for (int d = 80; d <= 560; d += 20) {
+                double floor = terrain.elevationAt(p.x() + dx * d, p.y() + dy * d);
+                cost += max(0, floor + 18) * 0.04;
+            }
+            if (cost < best) {
+                best = cost;
+                result = turn;
+            }
+        }
+        return result;
     }
 
     private double clearance(Pose pose) {
